@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { ContactShadows, Edges, Html, OrbitControls } from '@react-three/drei'
+import { Edges, Grid, Html, OrbitControls } from '@react-three/drei'
 import * as THREE from 'three'
 import { useQuery } from '@tanstack/react-query'
 import { useTheme } from 'next-themes'
 import { AnimatePresence, motion } from 'framer-motion'
 import { toast } from 'sonner'
-import { ArrowLeftIcon, ChairIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
+import { ArrowLeftIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { allClassrooms } from '@/api/campus'
 import { availableClassrooms } from '@/api/classrooms'
 import PageHeader from '@/components/shared/PageHeader'
@@ -20,9 +20,8 @@ type V3 = [number, number, number]
 type Status = 'free' | 'busy' | 'maint'
 type Stage = { kind: 'campus' } | { kind: 'building'; id: string } | { kind: 'room'; id: string }
 interface Bld { id: string; name: string; minFloor: number; floors: number; rooms: ApiClassroom[] }
+interface Theme { dark: boolean; fg: string; fill: string; mid: string }
 
-const STATUS_COLOR: Record<Status, string> = { free: '#10b981', busy: '#f43f5e', maint: '#94a3b8' }
-const PALETTE = ['#6366f1', '#14b8a6', '#d946ef', '#f59e0b', '#0ea5e9']
 const FLOOR_H = 1.2
 const EXP_H = 2.4
 const COLS = 6
@@ -62,7 +61,7 @@ function Rig({ pos, look, k }: { pos: V3; look: V3; k: string }) {
   useEffect(() => { t.current = 0 }, [k])
 
   useFrame((_, dt) => {
-    if (t.current > 2.2) return // after the fly-in, hand control back to the user
+    if (t.current > 2.2) return
     t.current += dt
     const a = 1 - Math.pow(0.02, dt)
     camera.position.lerp(p.set(...pos), a)
@@ -72,7 +71,7 @@ function Rig({ pos, look, k }: { pos: V3; look: V3; k: string }) {
 }
 
 /* ------------------------------- building -------------------------------- */
-function Floor({ f, color, expanded }: { f: number; color: string; expanded: boolean }) {
+function Floor({ f, th, expanded }: { f: number; th: Theme; expanded: boolean }) {
   const ref = useRef<THREE.Mesh>(null!)
   useFrame((_, dt) => {
     const k = smooth(dt)
@@ -81,28 +80,28 @@ function Floor({ f, color, expanded }: { f: number; color: string; expanded: boo
     ref.current.position.y += (ty - ref.current.position.y) * k
     ref.current.scale.y += (ts - ref.current.scale.y) * k
     const m = ref.current.material as THREE.MeshStandardMaterial
-    m.opacity += ((expanded ? 0.55 : 1) - m.opacity) * k
+    m.opacity += ((expanded ? 0.5 : 0.85) - m.opacity) * k
   })
   return (
     <mesh ref={ref} position={[0, f * FLOOR_H + 0.55, 0]} castShadow receiveShadow>
       <boxGeometry args={[5, 1.1, 5]} />
-      <meshStandardMaterial color={color} transparent roughness={0.45} metalness={0.05} />
-      <Edges color="white" threshold={15} />
+      <meshStandardMaterial color={th.fill} transparent roughness={0.3} metalness={0.6} />
+      <Edges color={th.fg} threshold={15} />
     </mesh>
   )
 }
 
-function RoomBox({ r, pos, status, onPick }: { r: ApiClassroom; pos: V3; status: Status; onPick: () => void }) {
+function RoomBox({ r, pos, status, th, onPick }: { r: ApiClassroom; pos: V3; status: Status; th: Theme; onPick: () => void }) {
   const g = useRef<THREE.Group>(null!)
   const [h, setH] = useState(false)
   useFrame((_, dt) => {
     const k = smooth(dt)
-    const s = h ? 1.15 : 1
+    const s = h ? 1.18 : 1
     g.current.scale.x += (s - g.current.scale.x) * k
     g.current.scale.y += (s - g.current.scale.y) * k
     g.current.scale.z += (s - g.current.scale.z) * k
   })
-  const c = STATUS_COLOR[status]
+  const solid = status === 'free'
   return (
     <group
       ref={g}
@@ -112,21 +111,28 @@ function RoomBox({ r, pos, status, onPick }: { r: ApiClassroom; pos: V3; status:
       onPointerOut={() => { setH(false); document.body.style.cursor = 'auto' }}
       onClick={(e) => { e.stopPropagation(); onPick() }}
     >
-      <mesh position={[0, 0.4, 0]} castShadow>
+      <mesh position={[0, 0.4, 0]}>
         <boxGeometry args={[1.3, 0.8, 1.3]} />
-        <meshStandardMaterial color={c} emissive={c} emissiveIntensity={h ? 0.55 : 0.15} />
+        <meshStandardMaterial
+          color={solid ? th.fg : th.fill}
+          emissive={th.fg}
+          emissiveIntensity={solid ? (h ? 0.9 : 0.5) : 0}
+          transparent
+          opacity={status === 'maint' ? 0.25 : 1}
+        />
+        <Edges color={th.fg} />
       </mesh>
-      <Html position={[0, 1.15, 0]} center distanceFactor={9} style={{ pointerEvents: 'none' }}>
-        <div className="rounded-full border bg-background/90 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-foreground shadow">
-          {r.name}
+      <Html position={[0, 1.2, 0]} center distanceFactor={9} style={{ pointerEvents: 'none' }}>
+        <div className="border bg-background/80 px-2 py-0.5 font-mono text-[10px] tracking-wider whitespace-nowrap text-foreground uppercase backdrop-blur">
+          {r.name}{status === 'busy' ? ' · in use' : status === 'maint' ? ' · maint' : ''}
         </div>
       </Html>
     </group>
   )
 }
 
-function BuildingMesh({ b, i, n, stage, statusOf, onOpen, onRoom }: {
-  b: Bld; i: number; n: number; stage: Stage
+function BuildingMesh({ b, i, n, stage, statusOf, th, onOpen, onRoom }: {
+  b: Bld; i: number; n: number; stage: Stage; th: Theme
   statusOf: (r: ApiClassroom) => Status
   onOpen: () => void; onRoom: (id: string) => void
 }) {
@@ -135,7 +141,6 @@ function BuildingMesh({ b, i, n, stage, statusOf, onOpen, onRoom }: {
   const selected = stage.kind === 'building' && stage.id === b.id
   const campus = stage.kind === 'campus'
   const hidden = !campus && !selected
-  const color = PALETTE[i % PALETTE.length]
   const freeCount = b.rooms.filter((r) => statusOf(r) === 'free').length
 
   useFrame((_, dt) => {
@@ -158,7 +163,7 @@ function BuildingMesh({ b, i, n, stage, statusOf, onOpen, onRoom }: {
         onClick={(e) => { if (!campus) return; e.stopPropagation(); onOpen() }}
       >
         {Array.from({ length: b.floors }).map((_, f) => (
-          <Floor key={f} f={f} color={color} expanded={selected} />
+          <Floor key={f} f={f} th={th} expanded={selected} />
         ))}
 
         {selected &&
@@ -168,15 +173,15 @@ function BuildingMesh({ b, i, n, stage, statusOf, onOpen, onRoom }: {
               const col = idx % 3
               const row = Math.floor(idx / 3)
               const pos: V3 = [(col - 1) * 1.6, f * EXP_H + 0.18, (row - (rowsCount - 1) / 2) * 1.6]
-              return <RoomBox key={r.id} r={r} pos={pos} status={statusOf(r)} onPick={() => onRoom(r.id)} />
+              return <RoomBox key={r.id} r={r} pos={pos} status={statusOf(r)} th={th} onPick={() => onRoom(r.id)} />
             })
           )}
 
         {campus && (
           <Html position={[0, b.floors * FLOOR_H + 1, 0]} center distanceFactor={14} style={{ pointerEvents: 'none' }}>
-            <div className="rounded-2xl border bg-background/90 px-3 py-1.5 text-center shadow-lg backdrop-blur">
-              <p className="text-sm font-semibold whitespace-nowrap text-foreground">{b.name}</p>
-              <p className="text-[11px] whitespace-nowrap text-emerald-600">{freeCount}/{b.rooms.length} free now</p>
+            <div className="border bg-background/80 px-3 py-1.5 text-center backdrop-blur">
+              <p className="font-heading text-xs font-bold tracking-widest whitespace-nowrap text-foreground uppercase">{b.name}</p>
+              <p className="font-mono text-[10px] whitespace-nowrap text-muted-foreground">{freeCount}/{b.rooms.length} free now</p>
             </div>
           </Html>
         )}
@@ -186,58 +191,76 @@ function BuildingMesh({ b, i, n, stage, statusOf, onOpen, onRoom }: {
 }
 
 /* -------------------------------- interior ------------------------------- */
-function Bench({ pos, state, tag, onClick }: {
-  pos: [number, number]; state: 'free' | 'taken' | 'sel'; tag: string; onClick: () => void
+function Bench({ pos, state, tag, delay, th, onClick }: {
+  pos: [number, number]; state: 'free' | 'taken' | 'sel'; tag: string; delay: number; th: Theme; onClick: () => void
 }) {
   const g = useRef<THREE.Group>(null!)
   const mat = useRef<THREE.MeshStandardMaterial>(null!)
+  const ring = useRef<THREE.Mesh>(null!)
+  const t0 = useRef<number | null>(null)
   const [h, setH] = useState(false)
 
   useFrame(({ clock }, dt) => {
-    const k = smooth(dt)
+    if (t0.current === null) t0.current = clock.elapsedTime
+    const a = Math.min(1, Math.max(0, (clock.elapsedTime - t0.current - delay) / 0.55))
+    const e = 1 - Math.pow(1 - a, 3)
+    g.current.scale.setScalar(Math.max(0.001, e))
     const ty = state === 'sel' ? 0.3 : h && state === 'free' ? 0.12 : 0
-    g.current.position.y += (ty - g.current.position.y) * k
+    g.current.position.y += (ty - g.current.position.y) * smooth(dt)
     if (mat.current) {
       mat.current.emissiveIntensity =
-        state === 'sel' ? 0.55 + 0.3 * Math.sin(clock.elapsedTime * 4) : h && state === 'free' ? 0.4 : 0.05
+        state === 'sel' ? 0.8 + 0.4 * Math.sin(clock.elapsedTime * 4) : h && state === 'free' ? 0.5 : 0
     }
+    if (ring.current) ring.current.rotation.z += dt * 1.5
   })
 
-  const color = state === 'sel' ? '#f59e0b' : state === 'taken' ? '#475569' : '#818cf8'
+  const top = state === 'sel' ? th.fg : state === 'taken' ? th.mid : th.fill
   return (
     <group position={[pos[0], 0, pos[1]]}>
       <group
         ref={g}
+        scale={0.001}
         onPointerOver={(e) => { e.stopPropagation(); setH(true); if (state !== 'taken') document.body.style.cursor = 'pointer' }}
         onPointerOut={() => { setH(false); document.body.style.cursor = 'auto' }}
         onClick={(e) => { e.stopPropagation(); onClick() }}
       >
         <mesh position={[0, 0.8, 0]} castShadow>
           <boxGeometry args={[1.35, 0.1, 0.55]} />
-          <meshStandardMaterial ref={mat} color={color} emissive={color} emissiveIntensity={0.05} roughness={0.4} />
+          <meshStandardMaterial ref={mat} color={top} emissive={th.fg} emissiveIntensity={0} roughness={0.35} metalness={0.4} />
+          {state !== 'taken' && <Edges color={th.fg} />}
         </mesh>
         {[-0.6, 0.6].map((x) => (
           <mesh key={x} position={[x, 0.4, 0]} castShadow>
-            <boxGeometry args={[0.08, 0.8, 0.5]} />
-            <meshStandardMaterial color="#334155" />
+            <boxGeometry args={[0.06, 0.8, 0.46]} />
+            <meshStandardMaterial color={th.mid} metalness={0.7} roughness={0.3} />
           </mesh>
         ))}
-        <mesh position={[0, 0.45, 0.55]} castShadow>
-          <boxGeometry args={[1.1, 0.08, 0.4]} />
-          <meshStandardMaterial color={color} roughness={0.6} />
+        <mesh position={[0, 0.42, 0.55]} castShadow>
+          <boxGeometry args={[0.5, 0.08, 0.4]} />
+          <meshStandardMaterial color={state === 'sel' ? th.fg : th.mid} />
+        </mesh>
+        <mesh position={[0, 0.2, 0.55]}>
+          <cylinderGeometry args={[0.04, 0.04, 0.4, 8]} />
+          <meshStandardMaterial color={th.mid} />
         </mesh>
         {state === 'sel' && (
-          <Html position={[0, 1.5, 0]} center distanceFactor={8} style={{ pointerEvents: 'none' }}>
-            <div className="rounded-full bg-amber-500 px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-white shadow-lg">{tag}</div>
-          </Html>
+          <>
+            <mesh ref={ring} position={[0, 0.02, 0.2]} rotation={[-Math.PI / 2, 0, 0]}>
+              <ringGeometry args={[0.95, 1, 48]} />
+              <meshBasicMaterial color={th.fg} side={THREE.DoubleSide} />
+            </mesh>
+            <Html position={[0, 1.6, 0]} center distanceFactor={8} style={{ pointerEvents: 'none' }}>
+              <div className="bg-foreground px-2.5 py-1 font-mono text-[10px] tracking-wider whitespace-nowrap text-background uppercase">{tag}</div>
+            </Html>
+          </>
         )}
       </group>
     </group>
   )
 }
 
-function Interior({ room, rows, seat, takenOf, onSeat }: {
-  room: ApiClassroom; rows: number
+function Interior({ room, rows, seat, takenOf, th, onSeat }: {
+  room: ApiClassroom; rows: number; th: Theme
   seat: { r: number; c: number } | null
   takenOf: (r: number, c: number) => boolean
   onSeat: (r: number, c: number) => void
@@ -248,28 +271,33 @@ function Interior({ room, rows, seat, takenOf, onSeat }: {
     <group>
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[w, d]} />
-        <meshStandardMaterial color="#c7c9e6" />
+        <meshStandardMaterial color={th.fill} metalness={0.5} roughness={0.25} />
+        <Edges color={th.fg} />
       </mesh>
       <mesh position={[0, 2, -d / 2]}>
         <boxGeometry args={[w, 4, 0.2]} />
-        <meshStandardMaterial color="#e6e7f5" />
+        <meshStandardMaterial color={th.fill} transparent opacity={0.7} />
+        <Edges color={th.fg} />
       </mesh>
       {[-w / 2, w / 2].map((x) => (
         <mesh key={x} position={[x, 2, 0]}>
-          <boxGeometry args={[0.2, 4, d]} />
-          <meshStandardMaterial color="#e6e7f5" transparent opacity={0.28} />
+          <boxGeometry args={[0.1, 4, d]} />
+          <meshStandardMaterial color={th.fill} transparent opacity={0.1} />
+          <Edges color={th.fg} />
         </mesh>
       ))}
       <mesh position={[0, 2.2, -d / 2 + 0.15]}>
-        <boxGeometry args={[Math.min(8, w - 2), 2, 0.1]} />
-        <meshStandardMaterial color="#1f2937" />
+        <boxGeometry args={[Math.min(8, w - 2), 2, 0.08]} />
+        <meshStandardMaterial color="#000" emissive={th.fg} emissiveIntensity={0.08} />
+        <Edges color={th.fg} />
       </mesh>
       <Html position={[0, 2.2, -d / 2 + 0.3]} center distanceFactor={9} style={{ pointerEvents: 'none' }}>
-        <span className="text-xs font-semibold tracking-[0.3em] text-white/70">BOARD</span>
+        <span className="font-mono text-xs tracking-[0.5em] text-white/70">BOARD</span>
       </Html>
       <mesh position={[0, 0.4, -d / 2 + 1.3]} castShadow>
         <boxGeometry args={[2.2, 0.8, 0.8]} />
-        <meshStandardMaterial color="#92400e" />
+        <meshStandardMaterial color={th.mid} metalness={0.5} roughness={0.3} />
+        <Edges color={th.fg} />
       </mesh>
 
       {Array.from({ length: rows }).flatMap((_, r) =>
@@ -282,6 +310,8 @@ function Interior({ room, rows, seat, takenOf, onSeat }: {
               pos={seatPos(r, c, rows)}
               state={isSel ? 'sel' : taken ? 'taken' : 'free'}
               tag={`Row ${r + 1} · Bench ${c + 1}`}
+              delay={(r * COLS + c) * 0.018}
+              th={th}
               onClick={() => (taken ? toast.error('That bench is already taken') : onSeat(r, c))}
             />
           )
@@ -295,8 +325,15 @@ function Interior({ room, rows, seat, takenOf, onSeat }: {
 export default function CampusExplorer() {
   const { resolvedTheme } = useTheme()
   const dark = resolvedTheme === 'dark'
+  const th: Theme = useMemo(
+    () => (dark ? { dark, fg: '#ffffff', fill: '#0a0a0a', mid: '#3a3a3a' } : { dark, fg: '#0a0a0a', fill: '#f2f2f2', mid: '#b5b5b5' }),
+    [dark]
+  )
+  const bg = dark ? '#050505' : '#f6f6f6'
+
   const [stage, setStage] = useState<Stage>({ kind: 'campus' })
   const [seat, setSeat] = useState<{ r: number; c: number } | null>(null)
+  const [locked, setLocked] = useState<string | null>(null)
   const [q, setQ] = useState('')
 
   const rooms = useQuery({ queryKey: ['campusRooms'], queryFn: allClassrooms })
@@ -358,12 +395,12 @@ export default function CampusExplorer() {
   const camKey = `${stage.kind}:${'id' in stage ? stage.id : ''}:${seat ? `${seat.r}-${seat.c}` : ''}:${buildings.length}`
 
   const goBack = () => {
-    setSeat(null)
+    setSeat(null); setLocked(null)
     if (stage.kind === 'room' && building) setStage({ kind: 'building', id: building.id })
     else setStage({ kind: 'campus' })
   }
 
-  const openRoom = (id: string) => { setSeat(null); setStage({ kind: 'room', id }) }
+  const openRoom = (id: string) => { setSeat(null); setLocked(null); setStage({ kind: 'room', id }) }
 
   const onSearch = (e: FormEvent) => {
     e.preventDefault()
@@ -377,7 +414,7 @@ export default function CampusExplorer() {
       const c = Number(m[2]) - 1
       if (r < 0 || r >= rows || c < 0 || c >= COLS) return toast.error(`This room has rows 1-${rows} and benches 1-${COLS}`)
       if (takenOf(r, c)) return toast.error(`Row ${r + 1}, bench ${c + 1} is taken`)
-      setSeat({ r, c })
+      setSeat({ r, c }); setLocked(null)
       return
     }
 
@@ -386,31 +423,40 @@ export default function CampusExplorer() {
     openRoom(hit.id)
   }
 
+  const confirm = () => {
+    if (!room || !seat) return
+    const label = `${room.name} · Row ${seat.r + 1} · Bench ${seat.c + 1}`
+    setLocked(label)
+    toast.success(`Seat selected: ${label}`)
+  }
+
   const crumbs = [
-    { label: 'Campus', go: () => { setSeat(null); setStage({ kind: 'campus' }) }, on: true },
-    ...(building ? [{ label: building.name, go: () => { setSeat(null); setStage({ kind: 'building', id: building.id }) }, on: stage.kind === 'room' }] : []),
+    { label: 'Campus', go: () => { setSeat(null); setLocked(null); setStage({ kind: 'campus' }) }, on: true },
+    ...(building ? [{ label: building.name, go: () => { setSeat(null); setLocked(null); setStage({ kind: 'building', id: building.id }) }, on: stage.kind === 'room' }] : []),
     ...(room ? [{ label: `Room ${room.name}`, go: () => {}, on: false }] : []),
   ]
 
   const hint =
     stage.kind === 'campus' ? 'Click a building to step inside' :
     stage.kind === 'building' ? 'Floors are split open. Click a room to enter' :
-    'Click a bench, or type "row bench" above'
+    'Click a bench, or type "row bench" below'
+
+  const panel = 'border bg-background/70 backdrop-blur-xl'
 
   return (
     <>
-      <PageHeader title="Campus 3D" description="Explore buildings, walk into a room, pick your bench" />
+      <PageHeader title="Campus 3D" description="Fly through buildings, enter a room, pick your seat" />
 
       {rooms.isError && <p className="mb-3 text-sm text-destructive">{errorMessage(rooms.error)}</p>}
 
-      <div className="relative h-[calc(100vh-13rem)] min-h-[540px] overflow-hidden rounded-3xl border bg-card">
+      <div className="relative h-[calc(100vh-13rem)] min-h-[520px] overflow-hidden rounded-xl border" style={{ background: bg }}>
         <Canvas shadows dpr={[1, 2]} camera={{ position: [0, 14, 26], fov: 42 }}>
-          <color attach="background" args={[dark ? '#0b0d17' : '#eef0fb']} />
-          <fog attach="fog" args={[dark ? '#0b0d17' : '#eef0fb', 30, 70]} />
-          <ambientLight intensity={dark ? 0.55 : 0.8} />
+          <color attach="background" args={[bg]} />
+          <fog attach="fog" args={[bg, 28, 70]} />
+          <ambientLight intensity={dark ? 0.5 : 0.9} />
           <directionalLight
             position={[10, 18, 8]}
-            intensity={dark ? 1.1 : 1.5}
+            intensity={dark ? 1.2 : 1.6}
             castShadow
             shadow-mapSize={[2048, 2048]}
             shadow-camera-left={-24}
@@ -418,13 +464,19 @@ export default function CampusExplorer() {
             shadow-camera-top={24}
             shadow-camera-bottom={-24}
           />
-          <pointLight position={[-10, 6, 10]} intensity={dark ? 60 : 20} color="#818cf8" />
+          <pointLight position={[-10, 6, 10]} intensity={dark ? 50 : 15} color="#ffffff" />
 
-          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]} receiveShadow>
-            <planeGeometry args={[120, 120]} />
-            <meshStandardMaterial color={dark ? '#12142a' : '#dfe2f6'} />
-          </mesh>
-          <ContactShadows position={[0, 0, 0]} opacity={0.4} scale={50} blur={2.4} far={10} />
+          <Grid
+            position={[0, -0.02, 0]}
+            infiniteGrid
+            cellSize={1}
+            sectionSize={5}
+            cellThickness={0.6}
+            sectionThickness={1.1}
+            cellColor={dark ? '#262626' : '#d4d4d4'}
+            sectionColor={dark ? '#5a5a5a' : '#8a8a8a'}
+            fadeDistance={60}
+          />
 
           {buildings.map((b, i) => (
             <BuildingMesh
@@ -433,34 +485,35 @@ export default function CampusExplorer() {
               i={i}
               n={buildings.length}
               stage={stage}
+              th={th}
               statusOf={statusOf}
               onOpen={() => setStage({ kind: 'building', id: b.id })}
               onRoom={openRoom}
             />
           ))}
 
-          {room && <Interior room={room} rows={rows} seat={seat} takenOf={takenOf} onSeat={(r, c) => setSeat({ r, c })} />}
+          {room && <Interior room={room} rows={rows} th={th} seat={seat} takenOf={takenOf} onSeat={(r, c) => { setSeat({ r, c }); setLocked(null) }} />}
 
           <OrbitControls makeDefault enableDamping maxPolarAngle={Math.PI / 2.05} minDistance={3} maxDistance={55} />
           <Rig pos={target.pos} look={target.look} k={camKey} />
         </Canvas>
 
-        {/* top-left: breadcrumb + back */}
+        {/* top-left: back + breadcrumb */}
         <div className="pointer-events-none absolute top-4 left-4 flex flex-wrap items-center gap-2">
           <AnimatePresence>
             {stage.kind !== 'campus' && (
               <motion.div initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }} className="pointer-events-auto">
-                <Button size="icon" variant="outline" onClick={goBack} aria-label="Back" className="bg-background/80 backdrop-blur">
+                <Button size="icon" variant="outline" onClick={goBack} aria-label="Back" className="bg-background/70 backdrop-blur-xl">
                   <ArrowLeftIcon weight="bold" />
                 </Button>
               </motion.div>
             )}
           </AnimatePresence>
-          <div className="pointer-events-auto flex items-center gap-1 rounded-xl border bg-background/80 px-3 py-2 text-sm backdrop-blur">
+          <div className={`pointer-events-auto flex items-center gap-1 px-3 py-2 font-mono text-xs tracking-wider uppercase ${panel}`}>
             {crumbs.map((c, i) => (
               <span key={c.label} className="flex items-center gap-1">
                 {i > 0 && <span className="text-muted-foreground">/</span>}
-                <button disabled={!c.on} onClick={c.go} className={c.on ? 'text-muted-foreground hover:text-foreground' : 'font-medium'}>
+                <button disabled={!c.on} onClick={c.go} className={c.on ? 'text-muted-foreground hover:text-foreground' : 'font-bold'}>
                   {c.label}
                 </button>
               </span>
@@ -469,66 +522,61 @@ export default function CampusExplorer() {
         </div>
 
         {/* top-right: legend */}
-        <div className="pointer-events-none absolute top-4 right-4 hidden rounded-xl border bg-background/80 px-3 py-2 text-xs backdrop-blur sm:block">
+        <div className={`pointer-events-none absolute top-4 right-4 hidden px-3 py-2 font-mono text-[10px] tracking-wider uppercase sm:block ${panel}`}>
           {stage.kind === 'room' ? (
             <div className="space-y-1.5">
-              <p className="flex items-center gap-2"><i className="size-2.5 rounded bg-indigo-400" /> Free bench</p>
-              <p className="flex items-center gap-2"><i className="size-2.5 rounded bg-slate-500" /> Taken</p>
-              <p className="flex items-center gap-2"><i className="size-2.5 rounded bg-amber-500" /> Your pick</p>
+              <p className="flex items-center gap-2"><i className="size-2.5 border border-foreground" /> Free bench</p>
+              <p className="flex items-center gap-2"><i className="size-2.5 bg-muted-foreground/60" /> Taken</p>
+              <p className="flex items-center gap-2"><i className="size-2.5 bg-foreground" /> Your pick</p>
             </div>
           ) : (
             <div className="space-y-1.5">
-              <p className="flex items-center gap-2"><i className="size-2.5 rounded-full bg-emerald-500" /> Free now</p>
-              <p className="flex items-center gap-2"><i className="size-2.5 rounded-full bg-rose-500" /> In use</p>
-              <p className="flex items-center gap-2"><i className="size-2.5 rounded-full bg-slate-400" /> Maintenance</p>
+              <p className="flex items-center gap-2"><i className="size-2.5 bg-foreground" /> Free now</p>
+              <p className="flex items-center gap-2"><i className="size-2.5 border border-foreground" /> In use</p>
+              <p className="flex items-center gap-2"><i className="size-2.5 border border-dashed border-muted-foreground" /> Maintenance</p>
             </div>
           )}
         </div>
 
-        {/* bottom: search + info */}
+        {/* bottom: info + search */}
         <div className="pointer-events-none absolute inset-x-4 bottom-4 flex flex-col items-center gap-3">
           <AnimatePresence mode="wait">
             {room && (
               <motion.div
-                key={`${room.id}-${seat?.r}-${seat?.c}`}
+                key={`${room.id}-${seat?.r}-${seat?.c}-${locked}`}
                 initial={{ opacity: 0, y: 14 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 14 }}
-                className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-5 gap-y-2 rounded-2xl border bg-background/90 px-5 py-3 text-sm shadow-xl backdrop-blur"
+                className={`pointer-events-auto flex flex-wrap items-center justify-center gap-x-5 gap-y-2 px-5 py-3 text-sm shadow-2xl ${panel}`}
               >
-                <span className="font-semibold">Room {room.name}</span>
-                <span className="text-muted-foreground">{room.building.name} · Floor {room.floor} · {room.capacity} seats</span>
-                <span className="text-muted-foreground">{freeSeats} benches free</span>
-                {seat && (
+                <span className="font-heading text-xs font-bold tracking-widest uppercase">Room {room.name}</span>
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  {room.building.name} · Floor {room.floor} · {room.capacity} seats · {freeSeats} free
+                </span>
+                {seat ? (
                   <>
-                    <span className="flex items-center gap-1.5 font-medium text-amber-600">
-                      <ChairIcon weight="fill" className="size-4" /> Row {seat.r + 1} · Bench {seat.c + 1}
-                    </span>
-                    <Button size="sm" onClick={() => toast.success(`Bench selected: Row ${seat.r + 1}, Bench ${seat.c + 1} (preview only, not saved yet)`)}>
-                      Hold this bench
-                    </Button>
+                    <span className="font-mono text-[11px] font-bold uppercase">Row {seat.r + 1} / Bench {seat.c + 1}</span>
+                    <Button size="sm" onClick={confirm} disabled={!!locked}>{locked ? 'Selected' : 'Confirm seat'}</Button>
                   </>
+                ) : (
+                  <span className="font-mono text-[11px] text-muted-foreground uppercase">Pick a bench</span>
                 )}
               </motion.div>
             )}
           </AnimatePresence>
 
-          <form onSubmit={onSearch} className="pointer-events-auto flex w-full max-w-md items-center gap-2 rounded-2xl border bg-background/90 p-1.5 shadow-xl backdrop-blur">
-            <MagnifyingGlassIcon className="ml-3 size-5 shrink-0 text-muted-foreground" />
+          <form onSubmit={onSearch} className={`pointer-events-auto flex w-full max-w-md items-center gap-2 p-1.5 ${panel}`}>
+            <MagnifyingGlassIcon className="ml-2 size-4 shrink-0 text-muted-foreground" />
             <Input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder={stage.kind === 'room' ? 'Row & bench, e.g. 3 2' : 'Jump to a room, e.g. 204'}
-              className="h-9 border-0 bg-transparent shadow-none focus-visible:ring-0"
+              placeholder={stage.kind === 'room' ? 'Row and bench, e.g. 3 2' : 'Find a room, e.g. 204'}
+              className="h-8 border-0 bg-transparent font-mono text-xs shadow-none focus-visible:ring-0"
             />
-            <Button type="submit" size="sm">Go</Button>
+            <Button type="submit" size="sm" variant="secondary">Go</Button>
           </form>
-          <p className="text-[11px] text-muted-foreground">{hint} · drag to orbit · scroll to zoom</p>
+          <p className="font-mono text-[10px] tracking-widest text-muted-foreground uppercase">{hint}</p>
         </div>
-
-        {rooms.isLoading && (
-          <div className="absolute inset-0 grid place-items-center bg-background/60 text-sm text-muted-foreground backdrop-blur-sm">Loading campus…</div>
-        )}
       </div>
     </>
   )
