@@ -33,7 +33,7 @@ export default function TodayClasses() {
                 {e.startTime}-{e.endTime} · {e.classGroup.name}
               </p>
               {e.booking ? (
-                <p className="rounded bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700">
+                <p className="rounded bg-muted px-2 py-1 text-xs font-medium">
                   Room {e.booking.classroom.name} · {e.booking.classroom.building.name} · Floor {e.booking.classroom.floor}
                 </p>
               ) : (
