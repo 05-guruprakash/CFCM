@@ -5,4 +5,5 @@ export const HOME_BY_ROLE: Record<Role, string> = {
   REPRESENTATIVE: '/app',
   FACULTY: '/faculty',
   STAFF: '/staff',
+  STUDENT: '/student',
 }
