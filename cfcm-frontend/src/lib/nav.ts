@@ -1,4 +1,4 @@
-import { LayoutDashboard, Building2, DoorOpen, CalendarCheck, Wrench, Users, Settings, Search, FilePlus, FileText, Bell, ClipboardList, History, Box, type LucideIcon } from 'lucide-react'
+import { LayoutDashboard, Building2, DoorOpen, CalendarCheck, Wrench, Users, Settings, Search, FilePlus, FileText, Bell, ClipboardList, History, Box, Activity, Briefcase, UserRound, type LucideIcon } from 'lucide-react'
 import type { Role } from '@/types'
 
 export interface NavItem { to: string; label: string; icon: LucideIcon; end?: boolean }
@@ -10,6 +10,8 @@ export const NAV: Record<Role, NavItem[]> = {
     { to: '/admin/classrooms', label: 'Classrooms', icon: DoorOpen },
     { to: '/admin/bookings', label: 'Bookings', icon: CalendarCheck },
     { to: '/admin/maintenance', label: 'Maintenance', icon: Wrench },
+    { to: '/admin/workforce', label: 'Workforce', icon: Briefcase },
+    { to: '/admin/analytics', label: 'Analytics', icon: Activity },
     { to: '/admin/users', label: 'Users', icon: Users },
     { to: '/admin/settings', label: 'Settings', icon: Settings },
   ],
@@ -29,9 +31,10 @@ export const NAV: Record<Role, NavItem[]> = {
   STAFF: [
     { to: '/staff', label: 'My Tasks', icon: ClipboardList, end: true },
     { to: '/staff/history', label: 'Task History', icon: History },
+    { to: '/staff/profile', label: 'Profile', icon: UserRound },
     { to: '/staff/notifications', label: 'Notifications', icon: Bell },
   ],
-    STUDENT: [
+  STUDENT: [
     { to: '/student', label: 'Overview', icon: LayoutDashboard, end: true },
     { to: '/student/campus', label: 'Campus Map', icon: Building2 },
     { to: '/student/notifications', label: 'Notifications', icon: Bell },

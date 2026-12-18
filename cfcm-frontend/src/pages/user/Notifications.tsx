@@ -36,7 +36,7 @@ export default function Notifications() {
               onClick={() => !n.readAt && read.mutate(n.id)}
               className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-muted/40"
             >
-              <span className={`mt-1.5 size-2 shrink-0 rounded-full ${n.readAt ? 'bg-transparent' : 'bg-blue-600'}`} />
+              <span className={`mt-1.5 size-2 shrink-0 rounded-full ${n.readAt ? 'bg-transparent' : 'bg-foreground'}`} />
               <div>
                 <p className={`text-sm ${n.readAt ? 'text-muted-foreground' : 'font-medium'}`}>{n.title}</p>
                 <p className="text-xs text-muted-foreground">

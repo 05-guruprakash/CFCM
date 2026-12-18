@@ -6,6 +6,7 @@ import { NAV } from '@/lib/nav'
 import { HOME_BY_ROLE } from '@/lib/constants'
 import { Button } from '@/components/ui/button'
 import ThemeToggle from '@/components/marketing/ThemeToggle'
+import Assistant from '@/components/shared/Assistant'
 
 export default function AppLayout() {
   const { user, logout } = useAuth()
@@ -62,6 +63,7 @@ export default function AppLayout() {
           ))}
         </div>
       </nav>
+      <Assistant />
     </div>
   )
 }

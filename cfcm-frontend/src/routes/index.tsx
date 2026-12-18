@@ -8,7 +8,6 @@ import AppLayout from '@/components/layout/AppLayout'
 import { NAV } from '@/lib/nav'
 import type { Role } from '@/types'
 import Overview from '@/pages/admin/Overview'
-import Campus from '@/pages/admin/Campus'
 import Classrooms from '@/pages/admin/Classrooms'
 import Reservations from '@/pages/admin/Reservations'
 import Maintenance from '@/pages/admin/Maintenance'
@@ -20,9 +19,16 @@ import ReportIssue from '@/pages/user/ReportIssue'
 import MyReports from '@/pages/user/MyReports'
 import Notifications from '@/pages/user/Notifications'
 import TodayClasses from '@/pages/faculty/TodayClasses'
+import Users from '@/pages/admin/Users'
+import Settings from '@/pages/admin/Settings'
+import Workforce from '@/pages/admin/Workforce'
+import Analytics from '@/pages/admin/Analytics'
+import MyTasks from '@/pages/staff/MyTasks'
+import TaskHistory from '@/pages/staff/TaskHistory'
+import Profile from '@/pages/staff/Profile'
 
 const Placeholder = ({ name }: { name: string }) => (
-  <div className="grid min-h-[40vh] place-items-center rounded-3xl border border-dashed text-sm text-muted-foreground">
+  <div className="grid min-h-[40vh] place-items-center border border-dashed font-mono text-xs tracking-widest text-muted-foreground uppercase">
     {name} is coming soon
   </div>
 )
@@ -47,6 +53,10 @@ export const router = createBrowserRouter([
     '/admin/classrooms': <Classrooms />,
     '/admin/bookings': <Reservations />,
     '/admin/maintenance': <Maintenance />,
+    '/admin/workforce': <Workforce />,
+    '/admin/analytics': <Analytics />,
+    '/admin/users': <Users />,
+    '/admin/settings': <Settings />,
   }),
   guarded('REPRESENTATIVE', {
     '/app': <UserOverview />,
@@ -61,6 +71,16 @@ export const router = createBrowserRouter([
     '/faculty': <TodayClasses />,
     '/faculty/notifications': <Notifications />,
   }),
-  guarded('STAFF', { '/staff/notifications': <Notifications /> }),
+  guarded('STAFF', {
+    '/staff': <MyTasks />,
+    '/staff/history': <TaskHistory />,
+    '/staff/profile': <Profile />,
+    '/staff/notifications': <Notifications />,
+  }),
+  guarded('STUDENT', {
+    '/student': <CampusExplorer />,
+    '/student/campus': <CampusExplorer />,
+    '/student/notifications': <Notifications />,
+  }),
   { path: '*', element: <Navigate to="/" replace /> },
 ])
