@@ -89,9 +89,9 @@ export class AdminService {
   async createUser(dto: AdminCreateUserDto) {
     const role = dto.role as Role;
     if (!Object.values(Role).includes(role)) throw new BadRequestException('Invalid role');
-    if (role === Role.REPRESENTATIVE && !dto.classGroupId) {
-      throw new BadRequestException('classGroupId is required for a representative');
-    }
+    if ((role === Role.REPRESENTATIVE || role === Role.STUDENT) && !dto.classGroupId) {
+  throw new BadRequestException('classGroupId is required for a representative or a student');
+}
     const email = dto.email.toLowerCase();
     if (await this.prisma.user.findUnique({ where: { email } })) {
       throw new ConflictException('Email already registered');

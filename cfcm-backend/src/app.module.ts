@@ -1,3 +1,4 @@
+// cfcm-backend/src/app.module.ts
 import { Module } from '@nestjs/common';
 import { OpsModule } from './ops/ops.module';
 import { ConfigModule } from '@nestjs/config';
@@ -11,6 +12,7 @@ import { FacilitiesModule } from './facilities/facilities.module';
 import { MaintenanceModule } from './maintenance/maintenance.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { StudentsModule } from './students/students.module';
 import { TimetableModule } from './timetable/timetable.module';
 import { UsersModule } from './users/users.module';
 
@@ -30,6 +32,7 @@ import { UsersModule } from './users/users.module';
     MaintenanceModule,
     AdminModule,
     OpsModule,
+    StudentsModule,
   ],
 })
 export class AppModule {}

@@ -1,3 +1,4 @@
+// cfcm-backend/src/timetable/timetable.controller.ts
 import {
   Body, Controller, Delete, Get, Param, Patch, Post, Query, UploadedFile, UseInterceptors,
 } from '@nestjs/common';
@@ -11,22 +12,25 @@ import { CreateTimetableEntryDto, UpdateTimetableEntryDto } from './dto/timetabl
 import { TimetableService } from './timetable.service';
 
 @Controller('timetable')
-@Auth(Role.REPRESENTATIVE, Role.ADMIN)
 export class TimetableController {
   constructor(private timetable: TimetableService) {}
 
+  /** Read-only: reps, admins, AND students (scoped to their own batch) */
   @Get()
+  @Auth(Role.REPRESENTATIVE, Role.ADMIN, Role.STUDENT)
   week(@CurrentUser() user: AuthUser, @Query('classGroupId') cg?: string) {
     return this.timetable.week(user, cg);
   }
 
   @Get('today')
+  @Auth(Role.REPRESENTATIVE, Role.ADMIN, Role.STUDENT)
   today(@CurrentUser() user: AuthUser, @Query('classGroupId') cg?: string) {
     return this.timetable.today(user, cg);
   }
 
-  /** multipart/form-data, field name: file */
+  /** multipart/form-data, field name: file — reps/admins only */
   @Post('upload')
+  @Auth(Role.REPRESENTATIVE, Role.ADMIN)
   @UseInterceptors(FileInterceptor('file', csvUpload))
   upload(
     @CurrentUser() user: AuthUser,
@@ -37,11 +41,13 @@ export class TimetableController {
   }
 
   @Post()
+  @Auth(Role.REPRESENTATIVE, Role.ADMIN)
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateTimetableEntryDto, @Query('classGroupId') cg?: string) {
     return this.timetable.create(user, dto, cg);
   }
 
   @Patch(':id')
+  @Auth(Role.REPRESENTATIVE, Role.ADMIN)
   update(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,
@@ -52,6 +58,7 @@ export class TimetableController {
   }
 
   @Delete(':id')
+  @Auth(Role.REPRESENTATIVE, Role.ADMIN)
   remove(@CurrentUser() user: AuthUser, @Param('id') id: string, @Query('classGroupId') cg?: string) {
     return this.timetable.remove(user, id, cg);
   }

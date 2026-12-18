@@ -112,9 +112,9 @@ export class UsersService {
   }
 
   async create(dto: CreateUserDto) {
-    if (dto.role === Role.REPRESENTATIVE && !dto.classGroupId) {
-      throw new BadRequestException('classGroupId is required for a representative');
-    }
+    if ((dto.role === Role.REPRESENTATIVE || dto.role === Role.STUDENT) && !dto.classGroupId) {
+  throw new BadRequestException('classGroupId is required for a representative or a student');
+}
     const email = dto.email.toLowerCase();
     if (await this.prisma.user.findUnique({ where: { email } })) {
       throw new ConflictException('Email already registered');

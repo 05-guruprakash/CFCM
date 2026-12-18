@@ -1,11 +1,12 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
+// cfcm-backend/src/auth/auth.controller.ts
+import { Body, Controller, Get, Post, Query } from '@nestjs/common';
 import { Auth } from '../common/decorators/auth.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { AuthUser } from '../common/types/auth-user';
 import { UsersService } from '../users/users.service';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
-import { RegisterDto } from './dto/register.dto';
+import { RegisterStudentDto } from './dto/register-student.dto';
 
 @Controller('auth')
 export class AuthController {
@@ -16,14 +17,22 @@ export class AuthController {
     return this.auth.login(dto);
   }
 
+  /** Public self-registration for students */
   @Post('register')
-  register(@Body() dto: RegisterDto) {
-    return this.auth.register(dto);
+  register(@Body() dto: RegisterStudentDto) {
+    return this.auth.registerStudent(dto);
   }
 
-  @Get('class-groups')
-  classGroups() {
-    return this.auth.classGroups();
+  /** Public: populates the department dropdown on the registration form */
+  @Get('departments')
+  departments() {
+    return this.auth.publicDepartments();
+  }
+
+  /** Public: populates the batch dropdown, e.g. ?departmentId=... */
+  @Get('classgroups')
+  classGroups(@Query('departmentId') departmentId?: string) {
+    return this.auth.publicClassGroups(departmentId);
   }
 
   @Get('me')
