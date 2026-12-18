@@ -6,7 +6,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { mockApi } from '@/api/mock'
-import { uploadIssueImage } from '@/lib/supabase'
 import { useAuth } from '@/hooks/useAuth'
 import PageHeader from '@/components/shared/PageHeader'
 import { Button } from '@/components/ui/button'
@@ -14,16 +13,16 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 
-const CATEGORIES = ['ELECTRICAL', 'PLUMBING', 'FURNITURE', 'AIR_CONDITIONING', 'PROJECTOR', 'NETWORK', 'CLEANING', 'OTHER'] as const
+const CATEGORIES = ['ELECTRICAL', 'PLUMBING', 'AC', 'FURNITURE', 'IT_EQUIPMENT', 'CLEANING', 'OTHER'] as const
 const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const
 
 const schema = z.object({
   building: z.string().min(1, 'Select a building'),
-  room: z.string().min(1, 'Select a room'),
+  classroomId: z.string().min(1, 'Select a room'),
   category: z.enum(CATEGORIES),
   priority: z.enum(PRIORITIES),
-  title: z.string().min(3, 'Min 3 characters'),
-  description: z.string().min(10, 'Min 10 characters'),
+  title: z.string().min(3, 'Min 3 characters').max(120),
+  description: z.string().min(5, 'Min 5 characters').max(1000),
 })
 type Form = z.infer<typeof schema>
 
@@ -41,22 +40,21 @@ export default function ReportIssue() {
 
   const { register, handleSubmit, watch, reset, formState: { errors } } = useForm<Form>({
     resolver: zodResolver(schema),
-    defaultValues: { building: '', room: '', category: 'ELECTRICAL', priority: 'MEDIUM', title: '', description: '' },
+    defaultValues: { building: '', classroomId: '', category: 'ELECTRICAL', priority: 'MEDIUM', title: '', description: '' },
   })
   const building = watch('building')
 
   const submit = useMutation({
-    mutationFn: async (v: Form) => {
-      const images: string[] = []
-      for (const f of files) {
-        try {
-          images.push(await uploadIssueImage(f))
-        } catch {
-          toast.warning(`Could not upload ${f.name}`)
-        }
-      }
-      return mockApi.reportIssue({ ...v, reporter: user!.name, images })
-    },
+    mutationFn: (v: Form) =>
+      mockApi.reportIssue({
+        classroomId: v.classroomId,
+        title: v.title,
+        description: v.description,
+        category: v.category,
+        priority: v.priority,
+        files,
+        reporter: user!.name,
+      }),
     onSuccess: () => {
       ;['myIssues', 'issues', 'stats'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
       toast.success('Issue reported')
@@ -64,7 +62,7 @@ export default function ReportIssue() {
       setFiles([])
       navigate('/app/reports')
     },
-    onError: () => toast.error('Could not submit issue'),
+    onError: (e: Error) => toast.error(e.message),
   })
 
   const onFiles = (list: FileList | null) => {
@@ -74,7 +72,7 @@ export default function ReportIssue() {
       if (f.size > 5 * 1024 * 1024) { toast.error(`${f.name} is over 5 MB`); return false }
       return true
     })
-    setFiles((p) => [...p, ...valid].slice(0, 5))
+    setFiles((p) => [...p, ...valid].slice(0, 3))
   }
 
   return (
@@ -86,17 +84,17 @@ export default function ReportIssue() {
             <Label>Building</Label>
             <select className={selectCls} {...register('building')}>
               <option value="">Select...</option>
-              {buildings.map((b) => <option key={b.id}>{b.name}</option>)}
+              {buildings.map((b) => <option key={b.id} value={b.name}>{b.name}</option>)}
             </select>
             <Err m={errors.building?.message} />
           </div>
           <div className="space-y-1.5">
             <Label>Classroom</Label>
-            <select className={selectCls} {...register('room')} disabled={!building}>
+            <select className={selectCls} {...register('classroomId')} disabled={!building}>
               <option value="">Select...</option>
-              {rooms.filter((r) => r.building === building).map((r) => <option key={r.id}>{r.name}</option>)}
+              {rooms.filter((r) => r.building === building).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
-            <Err m={errors.room?.message} />
+            <Err m={errors.classroomId?.message} />
           </div>
           <div className="space-y-1.5">
             <Label>Category</Label>
@@ -124,7 +122,7 @@ export default function ReportIssue() {
         </div>
 
         <div className="space-y-1.5">
-          <Label>Photos (max 5, 5 MB each)</Label>
+          <Label>Photos (max 3, 5 MB each)</Label>
           <Input type="file" accept="image/*" multiple onChange={(e) => { onFiles(e.target.files); e.target.value = '' }} />
           {files.length > 0 && (
             <div className="flex flex-wrap gap-2 pt-1">

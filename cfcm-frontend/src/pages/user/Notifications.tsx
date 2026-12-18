@@ -1,18 +1,29 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { mockApi } from '@/api/mock'
+import { listNotifications, markAllNotificationsRead, markNotificationRead } from '@/api/notifications'
 import PageHeader from '@/components/shared/PageHeader'
+import { Button } from '@/components/ui/button'
 
 export default function Notifications() {
   const qc = useQueryClient()
-  const { data = [], isLoading } = useQuery({ queryKey: ['notifications'], queryFn: mockApi.notifications })
-  const read = useMutation({
-    mutationFn: mockApi.markRead,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications'] }),
+  const { data = [], isLoading } = useQuery({
+    queryKey: ['notifications', 'api'],
+    queryFn: listNotifications,
+    refetchInterval: 15000,
   })
+  const refresh = () => qc.invalidateQueries({ queryKey: ['notifications'] })
+  const read = useMutation({ mutationFn: markNotificationRead, onSuccess: refresh })
+  const readAll = useMutation({ mutationFn: markAllNotificationsRead, onSuccess: refresh })
+  const unread = data.filter((n) => !n.readAt).length
 
   return (
     <>
-      <PageHeader title="Notifications" description="Click one to mark it as read" />
+      <PageHeader title="Notifications" description="Click one to mark it as read">
+        {unread > 0 && (
+          <Button size="sm" variant="outline" disabled={readAll.isPending} onClick={() => readAll.mutate()}>
+            Mark all read
+          </Button>
+        )}
+      </PageHeader>
       {isLoading ? (
         <p className="text-sm text-muted-foreground">Loading...</p>
       ) : data.length === 0 ? (
@@ -22,13 +33,15 @@ export default function Notifications() {
           {data.map((n) => (
             <button
               key={n.id}
-              onClick={() => !n.read && read.mutate(n.id)}
+              onClick={() => !n.readAt && read.mutate(n.id)}
               className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-muted/40"
             >
-              <span className={`mt-1.5 size-2 shrink-0 rounded-full ${n.read ? 'bg-transparent' : 'bg-blue-600'}`} />
+              <span className={`mt-1.5 size-2 shrink-0 rounded-full ${n.readAt ? 'bg-transparent' : 'bg-blue-600'}`} />
               <div>
-                <p className={`text-sm ${n.read ? 'text-muted-foreground' : 'font-medium'}`}>{n.title}</p>
-                <p className="text-xs text-muted-foreground">{n.body} · {n.createdAt}</p>
+                <p className={`text-sm ${n.readAt ? 'text-muted-foreground' : 'font-medium'}`}>{n.title}</p>
+                <p className="text-xs text-muted-foreground">
+                  {n.body} · {new Date(n.createdAt).toLocaleString()}
+                </p>
               </div>
             </button>
           ))}

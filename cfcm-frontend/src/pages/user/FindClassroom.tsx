@@ -1,126 +1,191 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { mockApi, PERIODS } from '@/api/mock'
-import { useAuth } from '@/hooks/useAuth'
+import { timetableToday } from '@/api/timetable'
+import { availableClassrooms } from '@/api/classrooms'
+import { listBuildings } from '@/api/buildings'
+import { cancelBooking, createBooking } from '@/api/bookings'
+import { errorMessage } from '@/lib/utils'
 import PageHeader from '@/components/shared/PageHeader'
-import StatusBadge from '@/components/shared/StatusBadge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Card, CardContent } from '@/components/ui/card'
-import type { Classroom } from '@/types'
 
-const FACILITIES = ['Projector', 'AC', 'Whiteboard', 'Smart Board', 'Computers', 'Wi-Fi', 'Audio', 'Lab Equipment']
-const today = () => new Date().toISOString().slice(0, 10)
-const selectCls = 'h-9 w-full rounded-md border bg-background px-3 text-sm'
+const selectCls = 'h-9 rounded-md border bg-background px-3 text-sm'
 
 export default function FindClassroom() {
-  const { user } = useAuth()
   const qc = useQueryClient()
-  const [date, setDate] = useState(today())
-  const [period, setPeriod] = useState(PERIODS[0])
-  const [capacity, setCapacity] = useState(0)
-  const [building, setBuilding] = useState('')
-  const [facilities, setFacilities] = useState<string[]>([])
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [buildingId, setBuildingId] = useState('')
 
-  const { data: buildings = [] } = useQuery({ queryKey: ['buildings'], queryFn: mockApi.buildings })
-  const filters = { date, period, capacity, building, facilities }
-  const { data: rooms = [], isLoading } = useQuery({
-    queryKey: ['search', filters],
-    queryFn: () => mockApi.searchRooms(filters),
+  const today = useQuery({ queryKey: ['timetableToday'], queryFn: timetableToday })
+  const buildings = useQuery({ queryKey: ['buildingsApi'], queryFn: listBuildings })
+
+  const entries = today.data?.entries ?? []
+  const windowInfo = today.data?.bookingWindow
+  const selected = entries.find((e) => e.id === selectedId && !e.booking)
+
+  const rooms = useQuery({
+    queryKey: ['availableRooms', selected?.id, buildingId],
+    enabled: !!selected && !!windowInfo?.isOpen,
+    queryFn: () =>
+      availableClassrooms({
+        startTime: selected!.startTime,
+        endTime: selected!.endTime,
+        minCapacity: selected!.expectedStrength ?? undefined,
+        buildingId: buildingId || undefined,
+      }),
   })
+
+  const refresh = () =>
+    ['timetableToday', 'availableRooms', 'facultyToday', 'notifications'].forEach((k) =>
+      qc.invalidateQueries({ queryKey: [k] }),
+    )
 
   const book = useMutation({
-    mutationFn: (r: Classroom) =>
-      mockApi.createBooking({ room: r.name, building: r.building, date, period, bookedBy: user!.name }),
+    mutationFn: (classroomId: string) => createBooking({ timetableEntryId: selected!.id, classroomId }),
     onSuccess: () => {
-      ;['search', 'bookings', 'myBookings', 'notifications', 'stats'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
-      toast.success('Booking confirmed')
+      toast.success('Room booked. Faculty has been notified.')
+      setSelectedId(null)
+      refresh()
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e) => {
+      toast.error(errorMessage(e))
+      refresh() // room list may be stale after a conflict
+    },
   })
 
-  const toggleFacility = (f: string) =>
-    setFacilities((p) => (p.includes(f) ? p.filter((x) => x !== f) : [...p, f]))
+  const cancel = useMutation({
+    mutationFn: cancelBooking,
+    onSuccess: () => {
+      toast.success('Booking cancelled. Faculty has been notified.')
+      refresh()
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
 
-  const firstFreeId = rooms.find((r) => r.free)?.id
+  const periodName = (n: number | null, start: string) => (n ? `Period ${n}` : start)
 
   return (
     <>
-      <PageHeader title="Find a Classroom" description="Search free rooms and book a period" />
+      <PageHeader
+        title="Find a Classroom"
+        description={today.data ? `Today's periods · ${today.data.date}` : "Today's periods"}
+      />
 
-      <Card className="mb-6">
-        <CardContent className="space-y-4 pt-4">
-          <div className="grid gap-3 md:grid-cols-4">
-            <div className="space-y-1.5">
-              <Label>Date</Label>
-              <Input type="date" min={today()} value={date} onChange={(e) => setDate(e.target.value)} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Period</Label>
-              <select className={selectCls} value={period} onChange={(e) => setPeriod(e.target.value)}>
-                {PERIODS.map((p) => <option key={p}>{p}</option>)}
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>Min capacity</Label>
-              <Input type="number" min={0} value={capacity} onChange={(e) => setCapacity(Number(e.target.value) || 0)} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Building</Label>
-              <select className={selectCls} value={building} onChange={(e) => setBuilding(e.target.value)}>
-                <option value="">All buildings</option>
-                {buildings.map((b) => <option key={b.id}>{b.name}</option>)}
-              </select>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {FACILITIES.map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => toggleFacility(f)}
-                className={`rounded-full border px-3 py-1 text-xs ${facilities.includes(f) ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-muted'}`}
-              >
-                {f}
-              </button>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+      {windowInfo && !windowInfo.isOpen && (
+        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          Booking is open from {windowInfo.start} to {windowInfo.end}. Come back inside that window.
+        </div>
+      )}
 
-      {isLoading && <p className="text-sm text-muted-foreground">Searching...</p>}
-      {!isLoading && rooms.length === 0 && (
+      {today.isLoading && <p className="text-sm text-muted-foreground">Loading...</p>}
+      {today.isError && <p className="text-sm text-destructive">{errorMessage(today.error)}</p>}
+      {today.data && entries.length === 0 && (
         <div className="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
-          No rooms match these filters. Try lowering capacity or removing facilities.
+          No periods scheduled for today.
         </div>
       )}
 
       <div className="grid gap-3 md:grid-cols-2">
-        {rooms.map((r) => (
-          <Card key={r.id} className={r.free ? '' : 'opacity-60'}>
-            <CardContent className="flex items-start justify-between gap-3 pt-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <p className="font-medium">{r.name}</p>
-                  {r.id === firstFreeId && <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">Best fit</span>}
+        {entries.map((e) => {
+          const isSelected = e.id === selectedId
+          return (
+            <Card key={e.id} className={isSelected ? 'ring-2 ring-foreground' : ''}>
+              <CardContent className="space-y-2 pt-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-medium">{e.subject}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {periodName(e.periodNumber, e.startTime)} · {e.startTime}-{e.endTime}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {e.facultyUser?.name ?? e.faculty ?? 'Faculty not assigned'}
+                    </p>
+                  </div>
+                  {e.booking ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={cancel.isPending}
+                      onClick={() => cancel.mutate(e.booking!.id)}
+                    >
+                      Cancel
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant={isSelected ? 'secondary' : 'default'}
+                      disabled={!windowInfo?.isOpen}
+                      onClick={() => setSelectedId(isSelected ? null : e.id)}
+                    >
+                      {isSelected ? 'Close' : 'Pick a room'}
+                    </Button>
+                  )}
                 </div>
-                <p className="text-sm text-muted-foreground">
-                  {r.building} · Floor {r.floor} · {r.capacity} seats
-                </p>
-                <p className="text-xs text-muted-foreground">{r.facilities.join(', ')}</p>
-              </div>
-              {r.free ? (
-                <Button size="sm" disabled={book.isPending} onClick={() => book.mutate(r)}>Book</Button>
-              ) : (
-                <StatusBadge value={r.reason === 'Under maintenance' ? 'BLOCKED' : 'CANCELLED'} />
-              )}
-            </CardContent>
-            {!r.free && <p className="px-6 pb-4 text-xs text-muted-foreground">{r.reason}</p>}
-          </Card>
-        ))}
+                {e.booking && (
+                  <p className="rounded bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700">
+                    Booked: Room {e.booking.classroom.name} · {e.booking.classroom.building.name}
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          )
+        })}
       </div>
+
+      {selected && (
+        <Card className="mt-6">
+          <CardContent className="space-y-4 pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="font-medium">
+                  Free rooms for {selected.subject} ({selected.startTime}-{selected.endTime})
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {selected.expectedStrength ? `Needs at least ${selected.expectedStrength} seats. ` : ''}
+                  Smallest suitable room first.
+                </p>
+              </div>
+              <select className={selectCls} value={buildingId} onChange={(e) => setBuildingId(e.target.value)}>
+                <option value="">All buildings</option>
+                {(buildings.data ?? []).map((b) => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
+                ))}
+              </select>
+            </div>
+
+            {rooms.isLoading && <p className="text-sm text-muted-foreground">Searching...</p>}
+            {rooms.isError && <p className="text-sm text-destructive">{errorMessage(rooms.error)}</p>}
+            {rooms.data && rooms.data.length === 0 && (
+              <p className="text-sm text-muted-foreground">No free rooms match this period. Try another building.</p>
+            )}
+
+            <div className="grid gap-3 md:grid-cols-2">
+              {(rooms.data ?? []).map((r, i) => (
+                <div key={r.id} className="flex items-start justify-between gap-3 rounded-lg border p-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <p className="font-medium">Room {r.name}</p>
+                      {i === 0 && (
+                        <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
+                          Best fit
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      {r.building.name} · Floor {r.floor} · {r.capacity} seats
+                    </p>
+                    <p className="text-xs text-muted-foreground">{r.facilities.map((f) => f.name).join(', ')}</p>
+                  </div>
+                  <Button size="sm" disabled={book.isPending} onClick={() => book.mutate(r.id)}>
+                    Book
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
     </>
   )
 }

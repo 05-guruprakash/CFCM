@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   HttpException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -20,8 +21,12 @@ const BOOKING_INCLUDE = {
   classGroup: true,
 } satisfies Prisma.BookingInclude;
 
+type BookingWithRelations = Prisma.BookingGetPayload<{ include: typeof BOOKING_INCLUDE }>;
+
 @Injectable()
 export class BookingsService {
+  private readonly logger = new Logger(BookingsService.name);
+
   constructor(
     private prisma: PrismaService,
     private notifications: NotificationsService,
@@ -31,10 +36,10 @@ export class BookingsService {
   async create(user: AuthUser, dto: CreateBookingDto) {
     if (!user.classGroupId) throw new ForbiddenException('Your account is not linked to a class group');
 
-    // 1. Morning window rule
+    // 1. Booking window (any time of day between open and close)
     const now = campusNow();
-    const winStart = this.config.get<string>('BOOKING_WINDOW_START') ?? '06:00';
-    const winEnd = this.config.get<string>('BOOKING_WINDOW_END') ?? '10:00';
+    const winStart = this.config.get<string>('BOOKING_WINDOW_START') ?? '07:30';
+    const winEnd = this.config.get<string>('BOOKING_WINDOW_END') ?? '18:00';
     if (now.minutes < toMinutes(winStart) || now.minutes >= toMinutes(winEnd)) {
       throw new BadRequestException(`Classrooms can only be booked between ${winStart} and ${winEnd}`);
     }
@@ -78,7 +83,7 @@ export class BookingsService {
     const endAt = toInstant(now.date, entry.endTime);
 
     // 4. Conflict-safe create (serializable transaction + DB exclusion constraint as safety net)
-    let booking;
+    let booking: BookingWithRelations;
     try {
       booking = await this.prisma.$transaction(
         async (tx) => {
@@ -112,12 +117,31 @@ export class BookingsService {
       throw this.mapDbError(e);
     }
 
-    // 5. Tell admins + staff so every dashboard reflects it
-    await this.notifications.notifyRoles([Role.ADMIN, Role.STAFF], {
-      type: 'BOOKING_CREATED',
-      title: 'Classroom booked',
-      body: `${booking.classGroup.name} booked ${classroom.building.name} ${classroom.name} for ${entry.startTime}-${entry.endTime} (${entry.subject})`,
-      data: { bookingId: booking.id, classroomId: classroom.id },
+    // 5. Notify rep (confirmation), faculty (room change), admins + staff
+    const period = this.periodLabel(entry);
+    const room = `Room ${classroom.name}`;
+    const data = { bookingId: booking.id, classroomId: classroom.id, timetableEntryId: entry.id };
+    await this.safeNotify(async () => {
+      await this.notifications.notifyUsers([user.id], {
+        type: 'BOOKING_CREATED',
+        title: 'Booking confirmed',
+        body: `${room} (${classroom.building.name}) booked for ${period}: ${entry.subject}, ${entry.startTime}-${entry.endTime}`,
+        data,
+      });
+      if (entry.facultyId) {
+        await this.notifications.notifyUsers([entry.facultyId], {
+          type: 'BOOKING_CREATED',
+          title: 'Class room changed',
+          body: `${booking.classGroup.name} moved to ${room} (${classroom.building.name}) for ${period}: ${entry.subject}, ${entry.startTime}-${entry.endTime}`,
+          data,
+        });
+      }
+      await this.notifications.notifyRoles([Role.ADMIN, Role.STAFF], {
+        type: 'BOOKING_CREATED',
+        title: 'Classroom booked',
+        body: `${booking.classGroup.name} booked ${classroom.building.name} ${classroom.name} for ${entry.startTime}-${entry.endTime} (${entry.subject})`,
+        data,
+      });
     });
 
     return booking;
@@ -147,13 +171,46 @@ export class BookingsService {
       include: BOOKING_INCLUDE,
     });
 
-    await this.notifications.notifyRoles([Role.ADMIN, Role.STAFF], {
-      type: 'BOOKING_CANCELLED',
-      title: 'Booking cancelled',
-      body: `${booking.classGroup.name} cancelled ${booking.classroom.building.name} ${booking.classroom.name} (${booking.timetableEntry?.startTime ?? ''}-${booking.timetableEntry?.endTime ?? ''})`,
-      data: { bookingId: id, classroomId: booking.classroomId },
+    const entry = booking.timetableEntry;
+    const period = entry ? this.periodLabel(entry) : 'a period';
+    const room = `Room ${booking.classroom.name}`;
+    const data = { bookingId: id, classroomId: booking.classroomId };
+    await this.safeNotify(async () => {
+      await this.notifications.notifyUsers([user.id], {
+        type: 'BOOKING_CANCELLED',
+        title: 'Booking cancelled',
+        body: `${room} (${booking.classroom.building.name}) for ${period} was cancelled`,
+        data,
+      });
+      if (entry?.facultyId) {
+        await this.notifications.notifyUsers([entry.facultyId], {
+          type: 'BOOKING_CANCELLED',
+          title: 'Room change cancelled',
+          body: `${booking.classGroup.name} cancelled ${room} (${booking.classroom.building.name}) for ${period}: ${entry.subject}`,
+          data,
+        });
+      }
+      await this.notifications.notifyRoles([Role.ADMIN, Role.STAFF], {
+        type: 'BOOKING_CANCELLED',
+        title: 'Booking cancelled',
+        body: `${booking.classGroup.name} cancelled ${booking.classroom.building.name} ${booking.classroom.name} (${entry?.startTime ?? ''}-${entry?.endTime ?? ''})`,
+        data,
+      });
     });
     return updated;
+  }
+
+  private periodLabel(entry: { periodNumber: number | null; startTime: string; endTime: string }) {
+    return entry.periodNumber ? `Period ${entry.periodNumber}` : `${entry.startTime}-${entry.endTime}`;
+  }
+
+  /** The booking is already saved; a notification failure must not turn it into a 500. */
+  private async safeNotify(fn: () => Promise<void>) {
+    try {
+      await fn();
+    } catch (e) {
+      this.logger.error(`Notification failed: ${(e as Error).message}`);
+    }
   }
 
   private mapDbError(e: unknown): Error {

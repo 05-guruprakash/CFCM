@@ -4,12 +4,14 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 enum Role {
   ADMIN
   REPRESENTATIVE
+  FACULTY
   STAFF
 }
 
@@ -96,6 +98,7 @@ model User {
   reportedIssues MaintenanceIssue[] @relation("ReportedBy")
   assignedIssues MaintenanceIssue[] @relation("AssignedTo")
   notifications  Notification[]
+  taughtEntries  TimetableEntry[]   @relation("FacultyEntries")
 }
 
 model Building {
@@ -134,17 +137,20 @@ model TimetableEntry {
   classGroup       ClassGroup @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
   classroomId      String?
   classroom        Classroom? @relation(fields: [classroomId], references: [id], onDelete: SetNull)
+  facultyId        String?
+  facultyUser      User?      @relation("FacultyEntries", fields: [facultyId], references: [id], onDelete: SetNull)
   dayOfWeek        Int // 1 = Monday ... 7 = Sunday
   periodNumber     Int?
   startTime        String // "HH:mm" campus time
   endTime          String
   subject          String
-  faculty          String?
+  faculty          String? // display name (kept for CSV uploads)
   expectedStrength Int?
   bookings         Booking[]
 
   @@index([classGroupId, dayOfWeek])
   @@index([classroomId, dayOfWeek, startTime, endTime])
+  @@index([facultyId, dayOfWeek])
 }
 
 model Booking {

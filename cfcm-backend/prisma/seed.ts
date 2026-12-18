@@ -4,6 +4,18 @@ import { campusNow, toInstant } from '../src/common/utils/time.util';
 
 const prisma = new PrismaClient();
 
+// One faculty member per subject
+const FACULTY_BY_SUBJECT: Record<string, { name: string; email: string }> = {
+  'Artificial Intelligence': { name: 'Dr. Kumar', email: 'kumar@cfcm.test' },
+  'Computer Networks': { name: 'Ms. Priya', email: 'priya@cfcm.test' },
+  'Compiler Design': { name: 'Mr. Ravi', email: 'ravi@cfcm.test' },
+  'Machine Learning': { name: 'Dr. Anitha', email: 'anitha@cfcm.test' },
+  'Signals and Systems': { name: 'Dr. Suresh', email: 'suresh@cfcm.test' },
+  'Digital Electronics': { name: 'Ms. Lakshmi', email: 'lakshmi@cfcm.test' },
+  Networks: { name: 'Mr. Arun', email: 'arun@cfcm.test' },
+  Microprocessors: { name: 'Dr. Meena', email: 'meena@cfcm.test' },
+};
+
 async function main() {
   const hash = (p: string) => bcrypt.hash(p, 10);
 
@@ -71,12 +83,18 @@ async function main() {
     });
   }
 
-  const users = [
+  const users: { name: string; email: string; password: string; role: Role; classGroupId?: string }[] = [
     { name: 'Campus Admin', email: 'admin@cfcm.test', password: 'Admin@1234', role: Role.ADMIN },
     { name: 'Class Rep', email: 'rep@cfcm.test', password: 'Rep@12345', role: Role.REPRESENTATIVE, classGroupId: classGroup.id },
     { name: 'ECE Class Rep', email: 'rep2@cfcm.test', password: 'Rep2@12345', role: Role.REPRESENTATIVE, classGroupId: eceClassGroup.id },
     { name: 'Maintenance Staff 1', email: 'staff@cfcm.test', password: 'Staff@1234', role: Role.STAFF },
     { name: 'Maintenance Staff 2', email: 'staff2@cfcm.test', password: 'Staff2@1234', role: Role.STAFF },
+    ...Object.values(FACULTY_BY_SUBJECT).map((f) => ({
+      name: f.name,
+      email: f.email,
+      password: 'Faculty@1234',
+      role: Role.FACULTY,
+    })),
   ];
   const seededUsers: Record<string, { id: string }> = {};
   for (const u of users) {
@@ -93,29 +111,39 @@ async function main() {
     });
   }
 
-  // Sample timetable Mon-Fri, 4 morning/afternoon periods (only if empty)
+  // Sample timetable Mon-Fri, 4 morning/afternoon periods (created only if empty)
   const classSchedules = [
     { classGroupId: classGroup.id, strength: 55, subjects: ['Artificial Intelligence', 'Computer Networks', 'Compiler Design', 'Machine Learning'] },
     { classGroupId: eceClassGroup.id, strength: 42, subjects: ['Signals and Systems', 'Digital Electronics', 'Networks', 'Microprocessors'] },
   ];
   for (const schedule of classSchedules) {
-    if ((await prisma.timetableEntry.count({ where: { classGroupId: schedule.classGroupId } })) > 0) continue;
-    const periods = [
-      { periodNumber: 1, startTime: '09:00', endTime: '09:50' },
-      { periodNumber: 2, startTime: '09:50', endTime: '10:40' },
-      { periodNumber: 3, startTime: '11:00', endTime: '11:50' },
-      { periodNumber: 4, startTime: '14:00', endTime: '14:50' },
-    ];
-    const data = [1, 2, 3, 4, 5].flatMap((day) =>
-      periods.map((p, i) => ({
-        ...p,
-        classGroupId: schedule.classGroupId,
-        dayOfWeek: day,
-        subject: schedule.subjects[(i + day) % schedule.subjects.length],
-        expectedStrength: schedule.strength,
-      })),
-    );
-    await prisma.timetableEntry.createMany({ data });
+    if ((await prisma.timetableEntry.count({ where: { classGroupId: schedule.classGroupId } })) === 0) {
+      const periods = [
+        { periodNumber: 1, startTime: '09:00', endTime: '09:50' },
+        { periodNumber: 2, startTime: '09:50', endTime: '10:40' },
+        { periodNumber: 3, startTime: '11:00', endTime: '11:50' },
+        { periodNumber: 4, startTime: '14:00', endTime: '14:50' },
+      ];
+      const data = [1, 2, 3, 4, 5].flatMap((day) =>
+        periods.map((p, i) => ({
+          ...p,
+          classGroupId: schedule.classGroupId,
+          dayOfWeek: day,
+          subject: schedule.subjects[(i + day) % schedule.subjects.length],
+          expectedStrength: schedule.strength,
+        })),
+      );
+      await prisma.timetableEntry.createMany({ data });
+    }
+
+    // Link every period to its faculty user (also fixes entries that already exist)
+    for (const subject of schedule.subjects) {
+      const f = FACULTY_BY_SUBJECT[subject];
+      await prisma.timetableEntry.updateMany({
+        where: { classGroupId: schedule.classGroupId, subject },
+        data: { facultyId: seededUsers[f.email].id, faculty: f.name },
+      });
+    }
   }
 
   const campusDate = campusNow().date;
@@ -182,7 +210,9 @@ async function main() {
     }
   }
 
-  console.log('Seeded development data. Demo users: admin@cfcm.test, rep@cfcm.test, rep2@cfcm.test, staff@cfcm.test, staff2@cfcm.test (passwords are development-only; see seed.ts).');
+  console.log(
+    'Seeded development data. Demo users: admin/rep/rep2/staff/staff2@cfcm.test and faculty kumar/priya/ravi/anitha/suresh/lakshmi/arun/meena@cfcm.test (development-only passwords; see seed.ts).',
+  );
 }
 
 main().finally(() => prisma.$disconnect());

@@ -18,6 +18,7 @@ import MyReservations from '@/pages/user/MyReservations'
 import ReportIssue from '@/pages/user/ReportIssue'
 import MyReports from '@/pages/user/MyReports'
 import Notifications from '@/pages/user/Notifications'
+import TodayClasses from '@/pages/faculty/TodayClasses'
 
 const Placeholder = ({ name }: { name: string }) => (
   <div className="text-sm text-muted-foreground">{name} page, coming soon</div>
@@ -56,6 +57,10 @@ export const router = createBrowserRouter([
     '/app/report': <ReportIssue />,
     '/app/reports': <MyReports />,
     '/app/notifications': <Notifications />,
+  }),
+  guarded('FACULTY', {
+    '/faculty': <TodayClasses />,
+    '/faculty/notifications': <Notifications />,
   }),
   guarded('STAFF', { '/staff/notifications': <Notifications /> }),
   { path: '*', element: <Navigate to="/" replace /> },

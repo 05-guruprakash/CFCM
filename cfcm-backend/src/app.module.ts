@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { OpsModule } from './ops/ops.module';
 import { ConfigModule } from '@nestjs/config';
 import { AdminModule } from './admin/admin.module';
 import { AuthModule } from './auth/auth.module';
@@ -28,6 +29,7 @@ import { UsersModule } from './users/users.module';
     BookingsModule,
     MaintenanceModule,
     AdminModule,
+    OpsModule,
   ],
 })
 export class AppModule {}

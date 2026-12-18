@@ -21,6 +21,10 @@ export const NAV: Record<Role, NavItem[]> = {
     { to: '/app/reports', label: 'My Reports', icon: FileText },
     { to: '/app/notifications', label: 'Notifications', icon: Bell },
   ],
+  FACULTY: [
+    { to: '/faculty', label: "Today's Classes", icon: CalendarCheck, end: true },
+    { to: '/faculty/notifications', label: 'Notifications', icon: Bell },
+  ],
   STAFF: [
     { to: '/staff', label: 'My Tasks', icon: ClipboardList, end: true },
     { to: '/staff/history', label: 'Task History', icon: History },

@@ -30,8 +30,8 @@ export default function Login() {
     try {
       const u = await login(v.email, v.password)
       navigate(HOME_BY_ROLE[u.role], { replace: true })
-    } catch {
-      toast.error('Invalid email or password')
+        } catch (e: any) {
+      toast.error(e?.response?.data?.message ?? 'Cannot reach the server')
     }
   }
 

@@ -18,6 +18,8 @@ const DAYS: Record<string, number> = {
   FRI: 5, FRIDAY: 5, SAT: 6, SATURDAY: 6, SUN: 7, SUNDAY: 7,
 };
 
+const FACULTY_SELECT = { select: { id: true, name: true } };
+
 @Injectable()
 export class TimetableService {
   constructor(
@@ -44,6 +46,7 @@ export class TimetableService {
     const cg = this.resolveClassGroupId(user, classGroupId);
     return this.prisma.timetableEntry.findMany({
       where: { classGroupId: cg },
+      include: { facultyUser: FACULTY_SELECT },
       orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
     });
   }
@@ -54,6 +57,7 @@ export class TimetableService {
     const now = campusNow();
     const entries = await this.prisma.timetableEntry.findMany({
       where: { classGroupId: cg, dayOfWeek: now.dayOfWeek },
+      include: { facultyUser: FACULTY_SELECT },
       orderBy: { startTime: 'asc' },
     });
     const bookings = await this.prisma.booking.findMany({
@@ -65,9 +69,28 @@ export class TimetableService {
       date: now.date,
       dayOfWeek: now.dayOfWeek,
       bookingWindow: bookingWindow(
-        this.config.get('BOOKING_WINDOW_START') ?? '06:00',
-        this.config.get('BOOKING_WINDOW_END') ?? '10:00',
+        this.config.get('BOOKING_WINDOW_START') ?? '07:30',
+        this.config.get('BOOKING_WINDOW_END') ?? '18:00',
       ),
+      entries: entries.map((e) => ({ ...e, booking: byEntry.get(e.id) ?? null })),
+    };
+  }
+
+  /** Faculty home screen: the periods they teach today and where each class is sitting. */
+  async facultyToday(user: AuthUser) {
+    const now = campusNow();
+    const entries = await this.prisma.timetableEntry.findMany({
+      where: { facultyId: user.id, dayOfWeek: now.dayOfWeek },
+      include: { classGroup: true },
+      orderBy: { startTime: 'asc' },
+    });
+    const bookings = await this.prisma.booking.findMany({
+      where: { date: now.date, status: 'CONFIRMED', timetableEntryId: { in: entries.map((e) => e.id) } },
+      include: { classroom: { include: { building: true } } },
+    });
+    const byEntry = new Map(bookings.map((b) => [b.timetableEntryId, b]));
+    return {
+      date: now.date,
       entries: entries.map((e) => ({ ...e, booking: byEntry.get(e.id) ?? null })),
     };
   }
@@ -103,6 +126,7 @@ export class TimetableService {
    * CSV upload — REPLACES the class's whole timetable (all-or-nothing).
    * Columns: day, period, startTime, endTime, subject, faculty, strength
    * day = MON..SUN or 1..7. Headers are case-insensitive. period/faculty/strength are optional.
+   * The faculty name is linked to a FACULTY user when the names match (case-insensitive).
    */
   async uploadCsv(user: AuthUser, file: Express.Multer.File | undefined, classGroupId?: string) {
     if (!file) throw new BadRequestException('Attach a CSV file in the "file" field');
@@ -115,6 +139,13 @@ export class TimetableService {
       throw new BadRequestException(`Could not read CSV: ${(e as Error).message}`);
     }
     if (!records.length) throw new BadRequestException('CSV has no rows');
+
+    const facultyUsers = await this.prisma.user.findMany({
+      where: { role: Role.FACULTY, isActive: true },
+      select: { id: true, name: true },
+    });
+    const facultyByName = new Map(facultyUsers.map((f) => [f.name.trim().toLowerCase(), f.id]));
+    const unlinkedFaculty = new Set<string>();
 
     const errors: string[] = [];
     const rows = records.map((raw, i) => {
@@ -131,13 +162,19 @@ export class TimetableService {
         errors.push(`Line ${line}: endTime must be after startTime`);
       }
       if (!r['subject']) errors.push(`Line ${line}: subject is required`);
+
+      const facultyName = r['faculty'] || null;
+      const facultyId = facultyName ? facultyByName.get(facultyName.toLowerCase()) ?? null : null;
+      if (facultyName && !facultyId) unlinkedFaculty.add(facultyName);
+
       return {
         classGroupId: cg,
         dayOfWeek,
         startTime: startTime ?? '',
         endTime: endTime ?? '',
         subject: r['subject'],
-        faculty: r['faculty'] || null,
+        faculty: facultyName,
+        facultyId,
         periodNumber: r['period'] ? Number(r['period']) || null : null,
         expectedStrength: r['strength'] ? Number(r['strength']) || null : null,
       };
@@ -149,7 +186,7 @@ export class TimetableService {
       this.prisma.timetableEntry.createMany({ data: rows }),
     ]);
     await this.notifyChange(cg, `Timetable uploaded (${rows.length} periods)`);
-    return { imported: rows.length };
+    return { imported: rows.length, unlinkedFaculty: [...unlinkedFaculty] };
   }
 
   private normTime(v?: string): string | null {
