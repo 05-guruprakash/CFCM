@@ -189,6 +189,11 @@ model MaintenanceIssue {
   priority     IssuePriority @default(MEDIUM)
   status       IssueStatus   @default(REPORTED)
   imageUrls    String[]
+
+  resolutionNotes     String?
+  resolutionImageUrls String[]  @default([])
+  resolvedAt          DateTime?
+
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
