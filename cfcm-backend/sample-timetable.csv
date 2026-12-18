@@ -1,0 +1,6 @@
+day,period,startTime,endTime,subject,faculty,strength
+MON,1,09:00,09:50,Artificial Intelligence,Dr. Kumar,55
+MON,2,09:50,10:40,Computer Networks,Ms. Priya,55
+MON,3,11:00,11:50,Compiler Design,Mr. Ravi,55
+TUE,1,09:00,09:50,Machine Learning,Dr. Anitha,55
+TUE,2,09:50,10:40,Artificial Intelligence,Dr. Kumar,55

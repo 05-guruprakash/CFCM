@@ -1,0 +1,203 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  REPRESENTATIVE
+  STAFF
+}
+
+enum ClassroomStatus {
+  AVAILABLE
+  UNDER_MAINTENANCE
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+}
+
+enum IssueCategory {
+  ELECTRICAL
+  PLUMBING
+  AC
+  FURNITURE
+  IT_EQUIPMENT
+  CLEANING
+  OTHER
+}
+
+enum IssuePriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum IssueStatus {
+  REPORTED
+  ASSIGNED
+  IN_PROGRESS
+  RESOLVED
+  VERIFIED
+  REJECTED
+}
+
+enum NotificationType {
+  BOOKING_CREATED
+  BOOKING_CANCELLED
+  ISSUE_REPORTED
+  ISSUE_UPDATED
+  TIMETABLE_UPDATED
+  GENERAL
+}
+
+model Department {
+  id          String       @id @default(cuid())
+  name        String       @unique
+  code        String       @unique
+  classGroups ClassGroup[]
+}
+
+/// A class a representative books rooms for, e.g. "III IT A"
+model ClassGroup {
+  id           String           @id @default(cuid())
+  name         String
+  year         Int
+  section      String
+  departmentId String
+  department   Department       @relation(fields: [departmentId], references: [id])
+  users        User[]
+  timetable    TimetableEntry[]
+  bookings     Booking[]
+
+  @@unique([departmentId, year, section])
+}
+
+model User {
+  id           String      @id @default(cuid())
+  name         String
+  email        String      @unique
+  passwordHash String
+  role         Role
+  isActive     Boolean     @default(true)
+  deviceToken  String?
+  classGroupId String?
+  classGroup   ClassGroup? @relation(fields: [classGroupId], references: [id])
+  createdAt    DateTime    @default(now())
+
+  bookings       Booking[]
+  reportedIssues MaintenanceIssue[] @relation("ReportedBy")
+  assignedIssues MaintenanceIssue[] @relation("AssignedTo")
+  notifications  Notification[]
+}
+
+model Building {
+  id         String      @id @default(cuid())
+  name       String      @unique
+  code       String      @unique
+  classrooms Classroom[]
+}
+
+model Facility {
+  id         String      @id @default(cuid())
+  name       String      @unique
+  classrooms Classroom[]
+}
+
+model Classroom {
+  id               String             @id @default(cuid())
+  name             String
+  floor            Int
+  capacity         Int
+  status           ClassroomStatus    @default(AVAILABLE)
+  buildingId       String
+  building         Building           @relation(fields: [buildingId], references: [id])
+  facilities       Facility[]
+  bookings         Booking[]
+  issues           MaintenanceIssue[]
+  timetableEntries TimetableEntry[]
+
+  @@unique([buildingId, name])
+  @@index([buildingId, floor])
+}
+
+model TimetableEntry {
+  id               String     @id @default(cuid())
+  classGroupId     String
+  classGroup       ClassGroup @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
+  classroomId      String?
+  classroom        Classroom? @relation(fields: [classroomId], references: [id], onDelete: SetNull)
+  dayOfWeek        Int // 1 = Monday ... 7 = Sunday
+  periodNumber     Int?
+  startTime        String // "HH:mm" campus time
+  endTime          String
+  subject          String
+  faculty          String?
+  expectedStrength Int?
+  bookings         Booking[]
+
+  @@index([classGroupId, dayOfWeek])
+  @@index([classroomId, dayOfWeek, startTime, endTime])
+}
+
+model Booking {
+  id               String          @id @default(cuid())
+  classroomId      String
+  classroom        Classroom       @relation(fields: [classroomId], references: [id])
+  classGroupId     String
+  classGroup       ClassGroup      @relation(fields: [classGroupId], references: [id])
+  requestedById    String
+  requestedBy      User            @relation(fields: [requestedById], references: [id])
+  timetableEntryId String?
+  timetableEntry   TimetableEntry? @relation(fields: [timetableEntryId], references: [id], onDelete: SetNull)
+  date             String // "YYYY-MM-DD" campus date
+  startAt          DateTime
+  endAt            DateTime
+  status           BookingStatus   @default(CONFIRMED)
+  cancelledAt      DateTime?
+  createdAt        DateTime        @default(now())
+
+  @@index([classroomId, startAt, endAt])
+  @@index([date, status])
+}
+
+model MaintenanceIssue {
+  id           String        @id @default(cuid())
+  classroomId  String
+  classroom    Classroom     @relation(fields: [classroomId], references: [id])
+  reportedById String
+  reportedBy   User          @relation("ReportedBy", fields: [reportedById], references: [id])
+  assignedToId String?
+  assignedTo   User?         @relation("AssignedTo", fields: [assignedToId], references: [id])
+  title        String
+  description  String
+  category     IssueCategory
+  priority     IssuePriority @default(MEDIUM)
+  status       IssueStatus   @default(REPORTED)
+  imageUrls    String[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([status, priority])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  body      String
+  data      Json?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([userId, readAt, createdAt])
+}
