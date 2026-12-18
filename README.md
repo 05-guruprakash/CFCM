@@ -1,4 +1,4 @@
-# CFCM# CFCM — Campus Facility & Classroom Management
+# CFCM — Campus Facility & Classroom Management
 
 A full-stack system for managing classroom bookings, maintenance issues, and
 timetables across a campus, built for coordination between student
