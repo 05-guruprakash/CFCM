@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react'
 import { createBrowserRouter, Navigate } from 'react-router-dom'
+import Home from '@/pages/home/Home'
 import Login from '@/pages/auth/Login'
+import Register from '@/pages/auth/Register'
 import ProtectedRoute from './ProtectedRoute'
 import AppLayout from '@/components/layout/AppLayout'
-import { useAuth } from '@/hooks/useAuth'
-import { HOME_BY_ROLE } from '@/lib/constants'
 import { NAV } from '@/lib/nav'
 import type { Role } from '@/types'
 import Overview from '@/pages/admin/Overview'
@@ -12,6 +12,7 @@ import Campus from '@/pages/admin/Campus'
 import Classrooms from '@/pages/admin/Classrooms'
 import Reservations from '@/pages/admin/Reservations'
 import Maintenance from '@/pages/admin/Maintenance'
+import CampusExplorer from '@/pages/campus/CampusExplorer'
 import UserOverview from '@/pages/user/Overview'
 import FindClassroom from '@/pages/user/FindClassroom'
 import MyReservations from '@/pages/user/MyReservations'
@@ -21,14 +22,10 @@ import Notifications from '@/pages/user/Notifications'
 import TodayClasses from '@/pages/faculty/TodayClasses'
 
 const Placeholder = ({ name }: { name: string }) => (
-  <div className="text-sm text-muted-foreground">{name} page, coming soon</div>
+  <div className="grid min-h-[40vh] place-items-center rounded-3xl border border-dashed text-sm text-muted-foreground">
+    {name} is coming soon
+  </div>
 )
-
-function RootRedirect() {
-  const { user, loading } = useAuth()
-  if (loading) return null
-  return <Navigate to={user ? HOME_BY_ROLE[user.role] : '/login'} replace />
-}
 
 const guarded = (role: Role, real: Record<string, ReactNode> = {}) => ({
   element: <ProtectedRoute roles={[role]} />,
@@ -41,17 +38,19 @@ const guarded = (role: Role, real: Record<string, ReactNode> = {}) => ({
 })
 
 export const router = createBrowserRouter([
-  { path: '/', element: <RootRedirect /> },
+  { path: '/', element: <Home /> },
   { path: '/login', element: <Login /> },
+  { path: '/register', element: <Register /> },
   guarded('ADMIN', {
     '/admin': <Overview />,
-    '/admin/campus': <Campus />,
+    '/admin/campus': <CampusExplorer />,
     '/admin/classrooms': <Classrooms />,
     '/admin/bookings': <Reservations />,
     '/admin/maintenance': <Maintenance />,
   }),
   guarded('REPRESENTATIVE', {
     '/app': <UserOverview />,
+    '/app/campus': <CampusExplorer />,
     '/app/classrooms': <FindClassroom />,
     '/app/bookings': <MyReservations />,
     '/app/report': <ReportIssue />,

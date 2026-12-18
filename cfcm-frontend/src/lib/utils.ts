@@ -1,6 +1,8 @@
+import { clsx, type ClassValue } from 'clsx'
+import { twMerge } from 'tailwind-merge'
 import { isAxiosError } from 'axios'
 
-export { cn } from "cn"
+export const cn = (...inputs: ClassValue[]) => twMerge(clsx(inputs))
 
 /** Turns a NestJS/axios error into a readable message. */
 export function errorMessage(e: unknown, fallback = 'Something went wrong') {
