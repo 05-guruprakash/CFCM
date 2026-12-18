@@ -1,7 +1,13 @@
+// cfcm-backend/src/ops/ops.service.ts
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { BookingStatus, ClassroomStatus, IssueStatus, NotificationType, Role } from '@prisma/client';
 import { AuthUser } from '../common/types/auth-user';
 import { PrismaService } from '../prisma/prisma.service';
+
+const STAFF_ISSUE_INCLUDE = {
+  classroom: { include: { building: true } },
+  reportedBy: { select: { id: true, name: true } },
+} as const;
 
 @Injectable()
 export class OpsService {
@@ -90,23 +96,62 @@ export class OpsService {
           ? { in: [IssueStatus.RESOLVED, IssueStatus.VERIFIED, IssueStatus.REJECTED] }
           : { in: [IssueStatus.ASSIGNED, IssueStatus.IN_PROGRESS] },
       },
-      include: { classroom: { include: { building: true } }, reportedBy: { select: { name: true } } },
+      include: STAFF_ISSUE_INCLUDE,
       orderBy: { updatedAt: 'desc' },
     });
   }
 
+  async staffTaskDetail(user: AuthUser, id: string) {
+    const issue = await this.prisma.maintenanceIssue.findFirst({
+      where: { id, assignedToId: user.id },
+      include: STAFF_ISSUE_INCLUDE,
+    });
+    if (!issue) throw new NotFoundException('Task not found');
+    return issue;
+  }
+
+  /** ASSIGNED -> IN_PROGRESS only. RESOLVED must go through resolveTask(). */
   async staffUpdate(user: AuthUser, id: string, status: IssueStatus) {
     const issue = await this.prisma.maintenanceIssue.findUnique({ where: { id } });
     if (!issue) throw new NotFoundException('Task not found');
     if (issue.assignedToId !== user.id) throw new ForbiddenException('This task is not assigned to you');
-
-    const ok =
-      (issue.status === IssueStatus.ASSIGNED && status === IssueStatus.IN_PROGRESS) ||
-      (issue.status === IssueStatus.IN_PROGRESS && status === IssueStatus.RESOLVED);
-    if (!ok) throw new BadRequestException(`Cannot move from ${issue.status} to ${status}`);
+    if (issue.status !== IssueStatus.ASSIGNED || status !== IssueStatus.IN_PROGRESS) {
+      throw new BadRequestException(`Cannot move from ${issue.status} to ${status}`);
+    }
 
     const updated = await this.prisma.maintenanceIssue.update({ where: { id }, data: { status } });
     await this.notify(issue.reportedById, NotificationType.ISSUE_UPDATED, 'Issue update', `${issue.title} is now ${status}`, { issueId: id });
+    return updated;
+  }
+
+  /** IN_PROGRESS -> RESOLVED. Requires a description of the fix and at least one photo. */
+  async resolveTask(user: AuthUser, id: string, notes: string, files: Express.Multer.File[] = []) {
+    if (!files.length) throw new BadRequestException('Attach at least one photo of the completed work');
+
+    const issue = await this.prisma.maintenanceIssue.findUnique({ where: { id } });
+    if (!issue) throw new NotFoundException('Task not found');
+    if (issue.assignedToId !== user.id) throw new ForbiddenException('This task is not assigned to you');
+    if (issue.status !== IssueStatus.IN_PROGRESS) {
+      throw new BadRequestException(`Cannot resolve an issue that is ${issue.status}. Mark it In Progress first.`);
+    }
+
+    const updated = await this.prisma.maintenanceIssue.update({
+      where: { id },
+      data: {
+        status: IssueStatus.RESOLVED,
+        resolutionNotes: notes,
+        resolutionImageUrls: files.map((f) => `/uploads/resolutions/${f.filename}`),
+        resolvedAt: new Date(),
+      },
+    });
+
+    await this.notify(
+      issue.reportedById,
+      NotificationType.ISSUE_UPDATED,
+      'Issue resolved',
+      `${issue.title} has been fixed and is pending verification`,
+      { issueId: id },
+    );
     return updated;
   }
 }
